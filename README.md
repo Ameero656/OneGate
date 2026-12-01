@@ -31,7 +31,7 @@ OneGate is built by a small team, and each role below owns one part of the repo.
 
 **FPGA port: Digital to Vivado**
 - Rebuilds the Digital design as Verilog and brings it up in Vivado: simulate it, synthesize it, and run it on a board if we have one. Keeps the Verilog synthesizable, for example by replacing the shared tri-state bus with a mux.
-- Owns `verilog/` (planned) · Milestone 4 · Who: `Kien`
+- Owns `verilog/` · Milestone 4 · Who: `Kien`
 
 **Assembly proofreader**
 - Checks that `asm.py` and `macros.py` do what they claim. Tests every macro against its truth table, builds the Python model that runs a program and returns RAM, and runs `add8` on all 65,536 inputs. Also checks that the generated `program.hex` and `program.lst` match the code.
@@ -73,24 +73,27 @@ NAND is functionally complete, so the hardware stays minimal and everything else
 
 ### Instruction format
 
-Each ROM word is 25 bits: three 8-bit addresses plus `X` utility flags. Today `X = 1` (HALT).
+The single-cycle branch uses 27-bit ROM words: three 8-bit fields and a 3-bit opcode. See the [FPGA port guide](verilog/README.md) for timing, argument windows and reset behavior.
 
 | Bits  | Field  | Meaning                                  |
 |-------|--------|------------------------------------------|
 | 0-7   | `a`    | RAM address of the first operand         |
 | 8-15  | `b`    | RAM address of the second operand        |
-| 16-23 | `dst`  | RAM address the result is written to     |
-| 24    | `HALT` | stop the machine                         |
+| 16-23 | `dst`  | result address, or CALL target           |
+| 24-26 | opcode | HALT=000, NAND=001, NAND_RET=010, CALL=011, ARGS=100 |
 
-More flags (jump, etc.) would go above bit 24. ***The number and meaning of flags have yet to be decided*** (see Milestone 2).
+CALL saves PC + 1 in LINK and jumps to its target; NAND_RET writes its NAND result and returns through LINK. CALL and ARGS each load four argument-row selectors. Stored functions are leaf-only because there is one LINK register.
 
 ### Hardware
 
 Built in [Digital](https://github.com/hneemann/Digital):
 
-- `ALU.dig`: 1-bit ALU. Two input registers (A, B), a NAND gate and a tri-state driver onto the bus.
-- `CU.dig`: control unit. An 8-bit program counter, a 256-word x 25-bit program ROM, and a 2-bit phase counter that steps every instruction through 4 clock phases: read `a`, read `b`, write `dst`, advance the program counter.
-- `CPU.dig`: top level. Connects the ALU and control unit to a 256 x 1-bit dual-port RAM and a clock.
+- `ALU.dig`: a combinational one-bit NAND gate.
+- `CU.dig`: an 8-bit PC, 256-word x 27-bit program ROM, LINK, and parallel address translation for both operands and the destination.
+- `WINDOW_REG.dig`: eight four-bit argument-row selectors, with three independent read paths.
+- `CPU.dig`: connects the ALU and control unit to a 256 x 1-bit register file with two combinational reads and one rising-edge write. Each instruction executes in one clock cycle.
+
+The [SystemVerilog port and verification guide](verilog/README.md) documents the corresponding RTL, program loading and repeatable Digital/RTL/Vivado checks. [Measured results](verilog/verification-results.md) distinguish simulation, FPGA timing and remaining board/tapeout work.
 
 ### Macros
 
@@ -128,7 +131,7 @@ How it is meant to work:
 
 - **It runs on the Python model, not on the hardware.** The ROM is fixed when the CPU starts, so the real machine can't take new lines on the fly. A prompt on the hardware needs program memory that can be written while the CPU waits, plus a host link to send instructions. That is the loadable program memory planned under [Tapeout](#tapeout-planned). The programs do not need to run from the data RAM.
 - **RAM persists between lines.** Variables live in `0x10-0x7F` (112 cells, so fourteen 8-bit variables) and scratch in `0x80-0xFE` (127 cells). Temporaries are released after every line, and running out of variables, scratch cells or ROM is reported as a plain error.
-- **Every line shows its cost** in NAND instructions (4 clock cycles each) and how much of the 256-word ROM the session has used, so you can see when a session would no longer fit on the real machine.
+- **Every line shows its cost** in NAND instructions (1 clock cycle each on the single-cycle design) and how much of the 256-word ROM the session has used, so you can see when a session would no longer fit on the real machine.
 - **Meta-commands start with `:`** and build on the existing helpers: `:ram` (`render_ram_table`), `:listing` (`write_listing`), `:save` (`write_to_hex`, so a session becomes a `program.hex` for Digital) and `:reset`.
 
 ## Memory map
@@ -269,8 +272,10 @@ sum, carry = a + b
 - [ ] Loops and conditions
 
 ### Milestone 4: Verilog implementation
-- [ ] Verilog version of the CPU
-- [ ] Testbench that runs the same `program.hex` and checks the result against the Python model
+- [x] Synthesizable SystemVerilog version of the single-cycle CPU
+- [x] Testbench that runs the same hex images and checks the result against an independent Python model and Digital
+- [x] Portable Vivado simulation and out-of-context synthesis/routing scripts
+- [ ] Board wrapper, pin constraints and physical-board demonstration once a board is selected
 
 ### Milestone 5: interactive terminal
 A live prompt where you type one line at a time, like the Python shell (see [Interactive terminal](#interactive-terminal-planned)). Stage 1 needs only the Python model from Milestone 1, so it does not have to wait for Milestones 2 to 4.
@@ -279,7 +284,7 @@ Stage 1: assembler prompt
 - [ ] Python model with RAM that persists between lines: run only the new instructions of each line (`simulate_ram` always starts from zeroed RAM and replays the whole program)
 - [ ] `repl.py`: a prompt with `Asm` and the model preloaded that prints the value each call produced
 - [ ] Release temporaries after every line, and report running out of variables, scratch cells or ROM as a plain error
-- [ ] Cost readout per line: NAND instructions, clock cycles (4 per instruction) and ROM words used out of 256
+- [ ] Cost readout per line: NAND instructions, clock cycles (1 per instruction) and ROM words used out of 256
 - [ ] Meta-commands `:ram`, `:listing`, `:save` and `:reset`
 
 Stage 2: OneGate prompt

@@ -1,0 +1,5 @@
+*.sv text eol=lf
+*.py text eol=lf
+*.java text eol=lf
+*.tcl text eol=lf
+*.yml text eol=lf

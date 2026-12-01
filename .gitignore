@@ -1,1 +1,8 @@
 __pycache__
+build/
+*.vvp
+.Xil/
+*.jou
+*.log
+dfx_runtime.txt
+clockInfo.txt

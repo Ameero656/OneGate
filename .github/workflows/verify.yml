@@ -1,0 +1,33 @@
+name: Verify OneGate
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install simulator and pinned Digital release
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          curl --fail --location --retry 3 https://github.com/hneemann/Digital/releases/download/v0.31/Digital.zip -o /tmp/Digital.zip
+          echo '12f014c8b99140554f8f7464ebc771bbe3de6af39c83c20463492bcb892afc69  /tmp/Digital.zip' | sha256sum --check
+          unzip -q /tmp/Digital.zip -d /tmp/onegate-digital
+      - name: Check model inputs
+        run: python -m unittest discover -s tools/tests -v
+      - name: Cross-check Python, Digital and RTL
+        run: python tools/run_tests.py --digital-jar /tmp/onegate-digital/Digital/Digital.jar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-results
+          path: build/verification
